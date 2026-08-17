@@ -1,15 +1,41 @@
 # Video-to-SPIDER V1 实施进度
 
-最后更新：2026-07-30
+最后更新：2026-08-15
 
 本文档是实现期间的滚动状态记录。每个工作包开始、状态变化、产生交付物、发现/解除阻塞或改变接口时，必须更新对应行和变更日志。状态只允许使用：`pending`、`in_progress`、`blocked`、`done`、`failed`。
+
+## 2026-08-15 当前快照（ADT 上游消融）
+
+以下内容补充最新 ADT 上游改进与消融实验；较早的 2026-08-13 快照仍保留。
+
+| 项目 | 状态 | 结果 |
+|---|---|---|
+| Hand H1/H2 消融 | done | 新增 `video_to_spider/adapters/hamer.py` 与 `scripts/run_adt_hamer_hand_benchmark.py`、`scripts/run_adt_hamer_hand_ba_benchmark.py`；H1 单换 HaMeR 无整体改善，H2 HaMeR+calibrated stereo BA 仅在 `work_seq107` 右手 accepted。结论见 `docs/ADT_H1_H2_HAND_ABLATION.md` |
+| Object O1 masked multi-frame metric fusion | done | 新增 `video_to_spider/adapters/object_mvg.py`；用 SAM3 mask + metric depth + per-frame camera extrinsics 生成 alpha-shape mesh，`selected_scale_m=1.0`，不重写 metric scale。DinoToy 从 SAM3D 无 mesh 变为 FoundationPose gate 通过；未普遍优于 SAM3D |
+| Object-ROI depth D1/D2 | done（naive 版本不采纳） | 新增 `scripts/run_adt_object_depth_refine.py`；D1 mask 腐蚀+TELEA invalid fill+bilateral，D2 再加时域中值。invalid rate 下降，但 AbsRel/RMSE/delta1 全面变差，不作为默认模块 |
+| Phase B/C 指标聚合 | done | 新增 `scripts/summarize_adt_phase_bc_ablation.py` 与 `runs/adt_phase_bc_ablation_summary.json` |
+| ADT 上游总结 | done | 新增 `docs/ADT_上游改进与消融实验总结.md`，汇总 Hand/Object/Depth 三阶段 paired 消融结果 |
+
+## 2026-08-13 当前快照
+
+以下内容覆盖最新代码状态；下方较早的 WP/变更日志仍保留为历史记录。
+
+| 项目 | 状态 | 结果 |
+|---|---|---|
+| 核心测试 | done | `v2s-core` 下 `162 passed`（`python -m pytest -q -p no:cacheprovider`） |
+| RL 训练核心 | done | 复用克隆的 H2S2R `PpoAgent`，未自行重写 PPO |
+| RL 环境适配器 | done | `video_to_spider/rl/mjwp_env.py` 已通过 GPU 冒烟 `reset/step/state roundtrip` |
+| RL 最小训练入口 | done | `scripts/run_mjwp_ppo.py` 已在单卡 GPU2 跑通最小训练循环并保存 checkpoint |
+| RL solver 注入 | done | `run_mjwp_modeswitch.py` 已支持 `+use_rl_reward=true` 并通过 `MJWP_RL_CHECKPOINT` / `MJWP_RL_TRAIN_METADATA` 注入训练出的残差策略；该入口独立于 `run-spider`，自动主链路尚未默认接入 |
+| ADT Stereo P0 adapter | done | 新增 `video_to_spider/ingest/adt_stereo.py` 与 `scripts/prepare_adt_stereo.py`；将 ADT 左/右 SLAM VRS 用官方 factory calibration rectification 后输出 `ingest-stereo` 所需文件，包含 baseline/K/common-valid/timestamp/MPS pose 检查。当前机器尚无 ADT VRS，未执行真实 VRS smoke |
+| 冗余清理 | done | 已删除无引用的 `rl/networks.py`、旧实验局部 `.venv*` 和 Python cache；未动克隆上游仓库 |
 
 ## 当前基线
 
 | 项目 | 状态 | 结果 |
 |---|---|---|
 | 实现计划 | done | [`IMPLEMENTATION_PLAN.md`](./IMPLEMENTATION_PLAN.md) 已固定 EgoDex 外参、自动文字关键词、mesh proposal 两阶段选择和最小必要诊断 |
-| Git 仓库 | done | `video_to_spider/.git` 已在 `main` 分支初始化；`third_party/`、权重和运行产物由 `.gitignore` 排除 |
+| Git 仓库 | done | `video_to_spider/.git` 当前备份分支为 `zxx`，`origin` 为 `https://github.com/MOm0-000/Egoengine.git`；`third_party/`、权重和运行产物由 `.gitignore` 排除 |
 | EgoDex 数据根目录 | done | `/data_all/share/datasets/egodex` |
 | EgoDex 结构 | done | 当前为 1 个 `part`、26 个任务目录；结构为 `part*/{task}/{id}.mp4` 与同名 `.hdf5` |
 | EgoDex 文件配对 | done | 已确认 46,234 组同目录同 stem 配对；缺失 HDF5 为 0，缺失 MP4 为 0 |
@@ -21,7 +47,7 @@
 | Depth Anything metric 权重 | done | Hypersim ViT-L metric checkpoint 已存在；0 字节 relative-depth 文件明确禁止使用 |
 | FoundationPose 权重 | done | scorer/refiner 两套权重已存在；`v2s-foundationpose` import preflight 通过 |
 | SPIDER uv 环境 | done | `../spider/.venv` 已存在；`uv run --frozen --no-sync` 可 import `spider/torch/mujoco/warp` |
-| 代码实现 | in_progress | WP0/WP1/WP2/WP5/WP6/WP7/WP8/WP9 已完成；WP10 artifact 边界已实现；29 个 CPU 单测通过，真实 EgoDex 90-frame perception/tracking/optimization/SPIDER/MJWP、三类诊断视频与 simulation video 已通过 |
+| 代码实现 | in_progress | 早期 WP0/WP1/WP2/WP5/WP6/WP7/WP8/WP9/WP10 记录见下文；当前核心代码快照见本文件顶部 `2026-08-13 当前快照` |
 
 ## 执行环境
 
